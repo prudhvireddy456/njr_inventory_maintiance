@@ -1,0 +1,2 @@
+-r requirements-common.txt
+opencv-python-headless>=4.8

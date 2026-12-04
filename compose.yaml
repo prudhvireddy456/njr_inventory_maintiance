@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    image: njr-general-store:local
+    environment:
+      STORE_SECRET_KEY: ${STORE_SECRET_KEY:?Set STORE_SECRET_KEY in .env}
+      STORE_DATABASE_URL: sqlite:////app/instance/njr_store.db
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8000}:8000"
+    volumes:
+      - njr_store_data:/app/instance
+    restart: unless-stopped
+
+volumes:
+  njr_store_data:
+    name: njr_store_data

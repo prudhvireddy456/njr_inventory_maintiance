@@ -1,0 +1,16 @@
+.git
+.venv
+venv
+__pycache__
+*.py[cod]
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+instance/
+data/
+store-data/
+products.json
+test_*.py
+loan_app_legacy.py
