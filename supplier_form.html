@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit supplier" if supplier.id else "Add supplier" }} · NJR General Store{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">SUPPLIER DIRECTORY</p><h1>{{ "Edit supplier" if supplier.id else "Add supplier" }}</h1></div><a class="button button-quiet" href="{{ url_for('suppliers') }}">Back to suppliers</a></div>
+<form method="post" class="panel form-panel"><div class="form-grid">
+  <label class="span-2">Supplier name *<input name="name" value="{{ supplier.name or '' }}" required></label>
+  <label>Phone<input name="phone" type="tel" value="{{ supplier.phone or '' }}"></label>
+  <label>Email<input name="email" type="email" value="{{ supplier.email or '' }}"></label>
+  <label>GSTIN<input name="gstin" value="{{ supplier.gstin or '' }}" maxlength="20"></label>
+  <label class="span-2">Address<textarea name="address" rows="3">{{ supplier.address or '' }}</textarea></label>
+</div><div class="form-actions">{% if supplier.id and not supplier.is_archived %}<button class="button button-danger" type="submit" formaction="{{ url_for('supplier_archive', supplier_id=supplier.id) }}" formmethod="post" formnovalidate onclick="return confirm('Remove this supplier? Suppliers with purchase history will be archived; unused suppliers will be deleted.');">Remove supplier</button>{% endif %}<a class="button button-quiet" href="{{ url_for('suppliers') }}">Cancel</a><button class="button button-primary" type="submit">Save supplier</button></div></form>
+{% if supplier.id %}
+<section class="panel link-panel">
+  <div class="panel-heading"><div><p class="eyebrow">PRODUCT RELATIONSHIPS</p><h2>Products from this supplier</h2></div></div>
+  {% if supplier.product_links %}
+  <div class="linked-list">
+    {% for link in supplier.product_links %}
+    <div class="linked-row">
+      <a href="{{ url_for('product_edit', product_id=link.product.id) }}"><strong>{{ link.product.name }}</strong></a>
+      {% if link.product.is_archived %}<span class="badge badge-muted">Archived</span>{% endif %}
+      <form method="post" action="{{ url_for('supplier_product_remove', link_id=link.id) }}" onsubmit="return confirm('Unlink this product from the supplier? Purchase history will remain unchanged.');">
+        <input type="hidden" name="return_to" value="supplier">
+        <button class="text-button danger-text" type="submit">Unlink</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted small-copy">No products linked yet.</p>{% endif %}
+  {% if supplier.is_archived %}<p class="inline-note">Restore this supplier before adding products.</p>
+  {% elif available_products %}
+  <form method="post" action="{{ url_for('supplier_product_add') }}" class="link-form">
+    <input type="hidden" name="supplier_id" value="{{ supplier.id }}">
+    <input type="hidden" name="return_to" value="supplier">
+    <label>Link a product<select name="product_id" required><option value="">Choose product</option>{% for product in available_products %}<option value="{{ product.id }}">{{ product.name }}</option>{% endfor %}</select></label>
+    <button class="button button-secondary" type="submit">Link product</button>
+  </form>
+  {% else %}<p class="muted small-copy">All active products are already linked, or no active products are available.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

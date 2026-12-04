@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Sign in · NJR General Store{% endblock %}
+{% block content %}
+<section class="login-card">
+  <div class="brand brand-login"><span class="brand-mark">N</span><span>NJR <small>GENERAL STORE</small></span></div>
+  <p class="eyebrow">STORE MANAGEMENT</p>
+  <h1>Welcome back</h1>
+  <p class="muted">Sign in to manage your catalog, suppliers, purchases and stock.</p>
+  <form method="post" class="stack-form">
+    <label>Username<input name="username" autocomplete="username" required autofocus></label>
+    <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="button button-primary button-wide" type="submit">Sign in</button>
+  </form>
+  <p class="help-text">First time? Create a login from PowerShell with <code>python -m flask --app app create-admin</code>.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Stock · NJR General Store{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">INVENTORY</p><h1>Stock control</h1><p class="muted">Purchases increase stock automatically. Use adjustments to record counts, damages or corrections.</p></div><a class="button button-secondary" href="{{ url_for('product_new') }}">Add product</a></div>
+<div class="content-grid stock-grid">
+  <section class="panel"><div class="panel-heading"><div><p class="eyebrow">ON HAND</p><h2>Current quantities</h2></div></div>
+    {% if products %}<div class="table-wrap"><table><thead><tr><th>Product</th><th>Stock</th><th>Reorder at</th><th>Status</th></tr></thead><tbody>{% for product in products %}<tr><td>{{ product.name }}{% if product.is_archived %}<span class="badge badge-muted">Archived</span>{% endif %}{% if product.barcode %}<small class="block muted">{{ product.barcode }}</small>{% endif %}</td><td>{{ product.stock_quantity }}</td><td>{{ product.reorder_level }}</td><td>{% if product.is_archived %}<span class="badge badge-muted">Inactive</span>{% elif product.stock_quantity <= product.reorder_level %}<span class="badge badge-warning">Reorder</span>{% else %}<span class="badge badge-success">In stock</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty-state">Add products to start tracking stock.</p>{% endif %}
+  </section>
+  <section class="panel"><div class="panel-heading"><div><p class="eyebrow">MANUAL COUNT</p><h2>Adjust stock</h2></div></div>
+    {% if active_products %}<form method="post" class="stack-form">
+      <label>Product<select name="product_id" required><option value="">Choose product</option>{% for product in active_products %}<option value="{{ product.id }}">{{ product.name }} ({{ product.stock_quantity }} on hand)</option>{% endfor %}</select></label>
+      <label>Quantity change<input type="number" name="quantity_change" step="1" placeholder="e.g. 5 or -2" required><small>Use a positive number to add or a negative number to remove.</small></label>
+      <label>Reason<input name="note" maxlength="240" placeholder="e.g. Physical count"></label>
+      <button class="button button-primary" type="submit">Record adjustment</button>
+    </form>{% else %}<p class="empty-state">No active products available. Restore a product before adjusting its stock.</p>{% endif %}
+  </section>
+</div>
+<section class="panel"><div class="panel-heading"><div><p class="eyebrow">AUDIT TRAIL</p><h2>Recent stock movements</h2></div></div>
+  <p class="small-copy muted">Bill-linked sale movements are kept with the sales record. Use a stock adjustment if inventory needs correction.</p>
+  {% if movements %}<div class="table-wrap"><table><thead><tr><th>Date</th><th>Product</th><th>Type</th><th>Reference / note</th><th>Change</th><th>Action</th></tr></thead><tbody>{% for movement in movements %}<tr><td>{{ movement.created_at.strftime("%d %b %Y %H:%M") }}</td><td>{{ movement.product.name }}{% if movement.product.is_archived %}<span class="badge badge-muted">Archived</span>{% endif %}</td><td>{{ movement.movement_type|title }}</td><td>{{ movement.reference or movement.note or "—" }}</td><td class="{% if movement.quantity_change > 0 %}positive{% elif movement.quantity_change < 0 %}negative{% endif %}">{{ "%+d"|format(movement.quantity_change) }}</td><td>{% if movement.reversed_by %}<span class="badge badge-muted">Reversed by #{{ movement.reversed_by.id }}</span>{% elif movement.movement_type == "sale" %}<span class="badge badge-muted">Bill-linked</span>{% elif movement.quantity_change != 0 %}<form method="post" action="{{ url_for('stock_movement_reverse', movement_id=movement.id) }}" onsubmit="return confirm('Reverse this stock movement? A matching opposite entry will be added to the audit trail.');"><button class="text-button danger-text" type="submit">Reverse</button></form>{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty-state">Stock movements will appear here.</p>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Invoice {{ purchase.invoice_number }} · NJR General Store{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">SUPPLIER PURCHASE</p><h1>Invoice {{ purchase.invoice_number }} {% if purchase.is_archived %}<span class="badge badge-muted">Archived</span>{% endif %}</h1><p class="muted">{{ purchase.supplier.name }} · {{ purchase.purchase_date.strftime("%d %b %Y") }}</p></div>
+  <div class="heading-actions"><a class="button button-quiet" href="{{ url_for('purchases', status='archived' if purchase.is_archived else 'active') }}">Back to purchases</a>{% if purchase.is_archived %}<form method="post" action="{{ url_for('purchase_restore', purchase_id=purchase.id) }}"><button class="button button-secondary" type="submit">Restore invoice</button></form>{% else %}<form method="post" action="{{ url_for('purchase_archive', purchase_id=purchase.id) }}" onsubmit="return confirm('Archive this invoice? Its purchase and stock history will remain unchanged.');"><button class="button button-quiet" type="submit">Archive invoice</button></form>{% endif %}</div>
+</div>
+<section class="stat-grid">
+  <article class="stat-card"><span>Supplier</span><strong class="small-stat">{{ purchase.supplier.name }}</strong><small>{{ purchase.supplier.phone or purchase.supplier.email or "No contact details" }}</small></article>
+  <article class="stat-card"><span>Invoice items</span><strong>{{ purchase.items|length }}</strong></article>
+  <article class="stat-card"><span>Total landed purchase cost</span><strong>{{ purchase.total_cost|money }}</strong></article>
+</section>
+{% if purchase.notes %}<section class="panel"><p class="eyebrow">NOTES</p><p class="muted">{{ purchase.notes }}</p></section>{% endif %}
+<section class="panel">
+  <div class="panel-heading"><div><p class="eyebrow">INVOICE BREAKDOWN</p><h2>Supplier-specific item costs</h2></div></div>
+  <div class="table-wrap"><table><thead><tr><th>Product</th><th>Qty</th><th>CP / unit</th><th>Transport / unit</th><th>Overhead / unit</th><th>Landed / unit</th><th>SP / unit</th><th>Margin</th><th>Landed line total</th><th>Expected line profit</th></tr></thead><tbody>
+    {% for item in purchase.items %}<tr>
+      <td>{{ item.product.name }}</td><td>{{ item.quantity }}</td><td>{{ item.cost_price|money }}</td><td>{{ item.transport_per_unit|money }}</td><td>{{ item.overhead_per_unit|money }}</td><td>{{ item.unit_landed_cost|money }}</td><td>{{ item.selling_price|money }}</td><td>{{ "%.1f"|format(item.margin_percent) }}%</td><td>{{ (item.unit_landed_cost * item.quantity)|money }}</td><td>{{ item.expected_profit|money }}</td>
+    </tr>{% endfor %}
+  </tbody></table></div>
+  <p class="help-text">Expected profit is based on the selling price recorded on this invoice. It is a projection, not realized sales profit.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Products · NJR General Store{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">YOUR LOCAL CATALOG</p><h1>Products</h1><p class="muted">Confirmed and manually entered items are saved on this computer.</p></div>
+  <div class="heading-actions"><form method="post" action="{{ url_for('products_import_scans') }}"><button class="button button-quiet" type="submit">Import Python scans</button></form><a class="button button-secondary" href="{{ url_for('product_scan') }}">Scan barcode</a><a class="button button-primary" href="{{ url_for('product_new') }}">Add product</a></div>
+</div>
+<section class="panel">
+  <div class="filter-tabs"><a class="{% if status == 'active' %}selected{% endif %}" href="{{ url_for('products', status='active') }}">Active</a><a class="{% if status == 'archived' %}selected{% endif %}" href="{{ url_for('products', status='archived') }}">Archived</a></div>
+  <form class="search-form" method="get"><input type="hidden" name="status" value="{{ status }}"><input name="q" value="{{ query }}" placeholder="Search name, barcode, brand or category"><button class="button button-secondary" type="submit">Search</button>{% if query %}<a class="button button-quiet" href="{{ url_for('products', status=status) }}">Clear</a>{% endif %}</form>
+  {% if products %}
+  <div class="table-wrap"><table><thead><tr><th>Product</th><th>Barcode</th><th>Category</th><th>Suppliers</th><th>Stock</th><th>CP + costs</th><th>SP</th><th>Margin</th><th>Actions</th></tr></thead><tbody>
+  {% for product in products %}
+    <tr>
+      <td><div class="product-cell">{% if product.image_url %}<img src="{{ product.image_url }}" alt="" loading="lazy">{% endif %}<div><a href="{{ url_for('product_edit', product_id=product.id) }}"><strong>{{ product.name }}</strong></a>{% if product.is_archived %}<span class="badge badge-muted">Archived</span>{% endif %}{% if product.brand %}<small>{{ product.brand }}</small>{% endif %}</div></div></td>
+      <td>{{ product.barcode or "—" }}</td><td>{{ product.category or "—" }}</td>
+      <td>{% for link in product.supplier_links %}{{ link.supplier.name }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</td>
+      <td>{% if product.stock_quantity <= product.reorder_level %}<span class="badge badge-warning">{{ product.stock_quantity }}</span>{% else %}{{ product.stock_quantity }}{% endif %}</td>
+      <td>{{ product.landed_cost|money }}</td><td>{{ product.selling_price|money }}</td>
+      <td>{% if product.selling_price %}{{ "%.1f"|format(product.margin_percent) }}%{% else %}—{% endif %}</td>
+      <td><div class="row-actions"><a class="text-link" href="{{ url_for('product_edit', product_id=product.id) }}">Edit</a>{% if product.is_archived %}<form method="post" action="{{ url_for('product_restore', product_id=product.id) }}"><button class="text-button" type="submit">Restore</button></form>{% else %}<form method="post" action="{{ url_for('product_archive', product_id=product.id) }}" onsubmit="return confirm('Remove this product? Products with stock or purchase history will be archived; unused products will be deleted.');"><button class="text-button danger-text" type="submit">Remove</button></form>{% endif %}</div></td>
+    </tr>
+  {% endfor %}
+  </tbody></table></div>
+  {% else %}<div class="empty-state"><strong>{% if status == 'archived' %}No archived products{% else %}No products yet{% endif %}</strong><p>{% if status == 'archived' %}Removed products with history will be listed here so you can restore them.{% else %}Scan a barcode or add your first product manually.{% endif %}</p>{% if status == 'active' %}<a class="button button-primary" href="{{ url_for('product_lookup') }}">Look up a barcode</a>{% endif %}</div>{% endif %}
+</section>
+{% endblock %}

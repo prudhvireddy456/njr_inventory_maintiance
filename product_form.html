@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · NJR General Store{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">PRODUCT CATALOG</p><h1>{{ title }}</h1><p class="muted">Edit product details and current CP, transport, overhead, and SP together on this page.</p></div><a class="button button-quiet" href="{{ url_for('products') }}">Back to products</a></div>
+<form method="post" class="panel form-panel">
+  <div class="form-grid">
+    <label class="span-2">Product name *<input name="name" value="{{ product.name or '' }}" required maxlength="200"></label>
+    <label>Barcode<input name="barcode" value="{{ product.barcode or '' }}" inputmode="numeric" placeholder="EAN / UPC digits"></label>
+    <label>Brand<input name="brand" value="{{ product.brand or '' }}"></label>
+    <label>Category<input name="category" value="{{ product.category or '' }}" placeholder="e.g. Grocery, Household"></label>
+    <label>Pack size<input name="pack_size" value="{{ product.pack_size or '' }}" placeholder="e.g. 1 kg, 500 ml"></label>
+    <label>Cost price / unit (CP, ₹)<input type="number" step="0.01" min="0" name="cost_price" value="{{ product.current_cost_price or 0 }}"></label>
+    <label>Transport / unit (₹)<input type="number" step="0.01" min="0" name="transport_per_unit" value="{{ product.current_transport or 0 }}"></label>
+    <label>Overhead / unit (₹)<input type="number" step="0.01" min="0" name="overhead_per_unit" value="{{ product.current_overhead or 0 }}"></label>
+    <label>Selling price / unit (SP, ₹)<input type="number" step="0.01" min="0" name="selling_price" value="{{ product.selling_price or 0 }}"></label>
+    <label>Reorder level<input type="number" min="0" step="1" name="reorder_level" value="{{ product.reorder_level or 0 }}"></label>
+    <label class="span-2">Image URL<input type="url" name="image_url" value="{{ product.image_url or '' }}" placeholder="https://..."></label>
+    <label class="span-2">Description<textarea name="description" rows="3">{{ product.description or '' }}</textarea></label>
+  </div>
+  <p class="help-text">Landed unit cost = CP + transport + overhead. Saving these fields updates current product costs; existing supplier invoice history is preserved.</p>
+  {% if product.id %}<p class="inline-note">Current stock: <strong>{{ product.stock_quantity }}</strong>. Record stock changes from the Stock page.</p>{% endif %}
+  <div class="form-actions">{% if product.id and not product.is_archived %}<button class="button button-danger" type="submit" formaction="{{ url_for('product_archive', product_id=product.id) }}" formmethod="post" formnovalidate onclick="return confirm('Remove this product? Products with stock, purchase or movement history will be archived; unused products will be deleted.');">Remove product</button>{% endif %}<a class="button button-quiet" href="{{ url_for('products') }}">Cancel</a><button class="button button-primary" type="submit">Save product</button></div>
+</form>
+{% if product.id %}
+<section class="panel link-panel">
+  <div class="panel-heading"><div><p class="eyebrow">SUPPLIER RELATIONSHIPS</p><h2>Suppliers for this product</h2></div></div>
+  {% if product.supplier_links %}
+  <div class="linked-list">
+    {% for link in product.supplier_links %}
+    <div class="linked-row">
+      <a href="{{ url_for('supplier_edit', supplier_id=link.supplier.id) }}"><strong>{{ link.supplier.name }}</strong></a>
+      {% if link.supplier.is_archived %}<span class="badge badge-muted">Archived</span>{% endif %}
+      <form method="post" action="{{ url_for('supplier_product_remove', link_id=link.id) }}" onsubmit="return confirm('Unlink this supplier from the product? Purchase history will remain unchanged.');">
+        <input type="hidden" name="return_to" value="product">
+        <button class="text-button danger-text" type="submit">Unlink</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted small-copy">No suppliers linked yet.</p>{% endif %}
+  {% if product.is_archived %}<p class="inline-note">Restore this product before adding suppliers.</p>
+  {% elif available_suppliers %}
+  <form method="post" action="{{ url_for('supplier_product_add') }}" class="link-form">
+    <input type="hidden" name="product_id" value="{{ product.id }}">
+    <input type="hidden" name="return_to" value="product">
+    <label>Link a supplier<select name="supplier_id" required><option value="">Choose supplier</option>{% for supplier in available_suppliers %}<option value="{{ supplier.id }}">{{ supplier.name }}</option>{% endfor %}</select></label>
+    <button class="button button-secondary" type="submit">Link supplier</button>
+  </form>
+  {% else %}<p class="muted small-copy">All active suppliers are already linked, or no active suppliers are available.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

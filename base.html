@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}NJR General Store{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  {% if session.get("store_user_id") %}
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('dashboard') }}"><span class="brand-mark">N</span><span>NJR <small>GENERAL STORE</small></span></a>
+    <nav>
+      <a href="{{ url_for('dashboard') }}">Overview</a>
+      <a href="{{ url_for('products') }}">Products</a>
+      <a href="{{ url_for('suppliers') }}">Suppliers</a>
+      <a href="{{ url_for('purchases') }}">Purchases</a>
+      <a href="{{ url_for('sales') }}">Orders</a>
+      <a href="{{ url_for('customers') }}">Customers</a>
+      <a href="{{ url_for('stock') }}">Stock</a>
+      <a href="{{ url_for('reports') }}">Reports</a>
+    </nav>
+    <form method="post" action="{{ url_for('logout') }}"><button class="button button-quiet" type="submit">Sign out</button></form>
+  </header>
+  {% endif %}
+  <main class="{% if session.get('store_user_id') %}page{% else %}login-page{% endif %}">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+      <div class="flash-list">
+        {% for category, message in messages %}
+        <div class="flash flash-{{ category }}">{{ message }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+{% block title %}Scan barcode · NJR General Store{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">CAMERA SCANNER</p><h1>Scan a product barcode</h1><p class="muted">Allow camera access, choose DroidCam if listed, then hold the barcode steady in view.</p></div><a class="button button-quiet" href="{{ url_for('product_lookup') }}">Enter manually</a></div>
+<section class="panel scanner-panel">
+  <div class="scanner-controls"><label>Camera<select id="camera-select"><option value="">Default camera</option></select></label><button class="button button-quiet" id="refresh-cameras" type="button">Refresh list</button><button class="button button-primary" id="start-camera" type="button">Start camera</button><button class="button button-quiet" id="stop-camera" type="button" disabled>Stop</button></div>
+  <div class="video-frame"><video id="camera-video" autoplay muted playsinline></video><span class="scan-guide"></span></div>
+  <p id="scan-status" class="scan-status" role="status">Camera not started. The scanner uses a local decoder if native browser barcode scanning is unavailable.</p>
+  <form id="lookup-form" method="post" action="{{ url_for('product_lookup') }}" class="manual-code"><label for="manual-barcode">Barcode</label><input id="manual-barcode" name="barcode" inputmode="numeric" placeholder="Barcode digits"><button class="button button-secondary" type="submit">Look up</button></form>
+</section>
+<script>
+(() => {
+  const video = document.getElementById("camera-video");
+  const selector = document.getElementById("camera-select");
+  const startButton = document.getElementById("start-camera");
+  const stopButton = document.getElementById("stop-camera");
+  const refreshButton = document.getElementById("refresh-cameras");
+  const status = document.getElementById("scan-status");
+  const input = document.getElementById("manual-barcode");
+  const form = document.getElementById("lookup-form");
+  const decodeUrl = {{ url_for("barcode_decode")|tojson }};
+  const returnToSale = {{ (return_to == "sale_new")|tojson }};
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  let stream = null;
+  let scanning = false;
+  let detector = null;
+  let scanMode = null;
+  let scanGeneration = 0;
+  let nativeFrames = 0;
+
+  function stopCamera() {
+    scanning = false;
+    scanGeneration += 1;
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null;
+    video.srcObject = null;
+    startButton.disabled = false;
+    stopButton.disabled = true;
+  }
+
+  async function refreshCameraList(preferredDeviceId = selector.value) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    const cameras = await navigator.mediaDevices.enumerateDevices();
+    const videoCameras = cameras.filter(camera => camera.kind === "videoinput");
+    selector.replaceChildren(new Option("Default camera", ""));
+    videoCameras.forEach((camera, index) => {
+      selector.add(new Option(camera.label || `Camera ${index + 1}`, camera.deviceId));
+    });
+    if (preferredDeviceId && videoCameras.some(camera => camera.deviceId === preferredDeviceId)) {
+      selector.value = preferredDeviceId;
+    }
+  }
+
+  function showBarcode(barcode) {
+    input.value = barcode;
+    if (returnToSale && window.opener && !window.opener.closed) {
+      status.textContent = `Detected ${barcode}. Camera closed; returning barcode to the bill.`;
+      stopCamera();
+      window.opener.postMessage(
+        { type: "njr-sale-barcode", barcode },
+        window.location.origin
+      );
+      window.close();
+      return;
+    }
+    status.textContent = `Detected ${barcode}. Camera closed; loading product details...`;
+    stopCamera();
+    form.submit();
+  }
+
+  function startBackendScan(generation) {
+    if (!scanning || generation !== scanGeneration || scanMode === "backend") return;
+    scanMode = "backend";
+    status.textContent = "Scanning with the local barcode decoder...";
+    backendScanLoop(generation);
+  }
+
+  async function backendScanLoop(generation) {
+    if (!scanning || generation !== scanGeneration || scanMode !== "backend") return;
+    try {
+      const sourceWidth = video.videoWidth;
+      const sourceHeight = video.videoHeight;
+      if (!sourceWidth || !sourceHeight) {
+        setTimeout(() => backendScanLoop(generation), 350);
+        return;
+      }
+      const scale = Math.min(1, 960 / sourceWidth);
+      canvas.width = Math.round(sourceWidth * scale);
+      canvas.height = Math.round(sourceHeight * scale);
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const frame = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.78));
+      if (!frame) throw new Error("Could not capture a camera frame.");
+      const response = await fetch(decodeUrl, {
+        method: "POST",
+        headers: { "Content-Type": "image/jpeg" },
+        body: frame
+      });
+      if (!response.ok) {
+        const failure = await response.json();
+        throw new Error(failure.error || `Local scanner returned HTTP ${response.status}.`);
+      }
+      const result = await response.json();
+      if (result.barcodes && result.barcodes.length) {
+        showBarcode(result.barcodes[0].barcode);
+        return;
+      }
+    } catch (error) {
+      if (scanning && generation === scanGeneration) {
+        status.textContent = `Scan failed: ${error.message}. Enter the barcode below or restart the camera.`;
+        stopCamera();
+      }
+      return;
+    }
+    if (scanning && generation === scanGeneration) {
+      setTimeout(() => backendScanLoop(generation), 350);
+    }
+  }
+
+  async function detectLoop(generation) {
+    if (!scanning || generation !== scanGeneration || scanMode !== "native") return;
+    try {
+      const results = await detector.detect(video);
+      if (results.length && results[0].rawValue) {
+        showBarcode(results[0].rawValue);
+        return;
+      }
+    } catch (error) {
+      startBackendScan(generation);
+      return;
+    }
+    nativeFrames += 1;
+    if (nativeFrames >= 45) {
+      startBackendScan(generation);
+      return;
+    }
+    requestAnimationFrame(() => detectLoop(generation));
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      status.textContent = "This page cannot access cameras. Open the app at http://127.0.0.1:5000 in Chrome or Edge.";
+      return;
+    }
+    stopCamera();
+    startButton.disabled = true;
+    status.textContent = "Requesting camera access...";
+    try {
+      const deviceId = selector.value;
+      const videoConstraint = deviceId
+        ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        : { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
+      stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint });
+      video.srcObject = stream;
+      await video.play();
+      scanning = true;
+      const generation = scanGeneration;
+      stopButton.disabled = false;
+      const activeDeviceId = stream.getVideoTracks()[0].getSettings().deviceId || deviceId;
+      await refreshCameraList(activeDeviceId);
+      detector = null;
+      scanMode = null;
+      if ("BarcodeDetector" in window) {
+        try {
+          const supported = await BarcodeDetector.getSupportedFormats();
+          const formats = supported.filter(format => ["ean_8", "ean_13", "upc_a", "upc_e", "itf"].includes(format));
+          if (formats.length) {
+            detector = new BarcodeDetector({ formats });
+            scanMode = "native";
+            nativeFrames = 0;
+            status.textContent = "Scanning… hold the barcode steady inside the guide.";
+            requestAnimationFrame(() => detectLoop(generation));
+            return;
+          }
+        } catch (error) {
+          detector = null;
+        }
+      }
+      startBackendScan(generation);
+    } catch (error) {
+      const messages = {
+        NotAllowedError: "Camera permission is blocked. Allow camera access for this site in your browser settings.",
+        NotFoundError: "No camera was found. Check that DroidCam is running and refresh the camera list.",
+        NotReadableError: "The camera is busy in another app. Close DroidCam preview or other camera apps and retry.",
+        OverconstrainedError: "The selected camera is unavailable. Choose Default camera or refresh the camera list."
+      };
+      status.textContent = `Camera could not start: ${messages[error.name] || error.message}`;
+      stopCamera();
+    }
+  }
+
+  startButton.addEventListener("click", startCamera);
+  stopButton.addEventListener("click", () => {
+    stopCamera();
+    status.textContent = "Camera stopped.";
+  });
+  selector.addEventListener("change", () => {
+    if (scanning) startCamera();
+  });
+  refreshButton.addEventListener("click", () => {
+    refreshCameraList().then(() => {
+      status.textContent = "Camera list refreshed.";
+    }).catch(error => {
+      status.textContent = `Camera list unavailable: ${error.message}.`;
+    });
+  });
+  form.addEventListener("submit", event => {
+    if (!returnToSale || !window.opener || window.opener.closed) return;
+    event.preventDefault();
+    const barcode = input.value.trim();
+    if (!barcode) return;
+    window.opener.postMessage(
+      { type: "njr-sale-barcode", barcode },
+      window.location.origin
+    );
+    window.close();
+  });
+  refreshCameraList().catch(error => {
+    status.textContent = `Camera list unavailable: ${error.message}. Start the camera to allow access, or enter the barcode below.`;
+  });
+})();
+</script>
+{% endblock %}

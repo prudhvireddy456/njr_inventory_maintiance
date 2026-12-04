@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Barcode lookup · NJR General Store{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">PRODUCT LOOKUP</p><h1>Find and confirm a product</h1><p class="muted">We try Open Food Facts first, then UPCitemdb. Always review details before saving.</p></div><a class="button button-quiet" href="{{ url_for('products') }}">Back to products</a></div>
+<section class="panel lookup-panel">
+  <form method="post" class="search-form lookup-search"><label for="barcode">Barcode</label><input id="barcode" name="barcode" value="{{ barcode }}" inputmode="numeric" placeholder="Scan or enter 8, 12, 13 or 14 digits" required><button class="button button-primary" type="submit">Look up</button><a class="button button-secondary" href="{{ url_for('product_scan') }}">Use camera</a></form>
+  {% if status %}
+    <div class="lookup-result">
+      {% if details.get('image_url') %}<img class="lookup-image" src="{{ details.get('image_url') }}" alt="Product image" referrerpolicy="no-referrer">{% endif %}
+      <div class="lookup-copy">
+        {% if status == "found" %}<span class="badge badge-success">Match found</span>{% elif status == "existing" %}<span class="badge badge-success">Already in local catalog</span>{% elif status == "not_found" %}<span class="badge badge-warning">No database match</span>{% elif status == "error" %}<span class="badge badge-warning">Lookup unavailable</span>{% else %}<span class="badge badge-warning">Unsupported barcode</span>{% endif %}
+        {% if source %}<span class="muted small">Source: {{ source }}</span>{% endif %}
+        {% if lookup_error %}<p class="error-detail">{{ lookup_error }}</p>{% endif %}
+        <p class="muted">Barcode: <strong>{{ barcode }}</strong>. You can enter the product manually even if no provider has it.</p>
+      </div>
+    </div>
+    {% if status != "unsupported_format" %}
+    <form method="post" action="{{ url_for('product_confirm') }}" class="confirm-form">
+      <input type="hidden" name="barcode" value="{{ barcode }}">
+      <input type="hidden" name="lookup_source" value="{{ source or '' }}">
+      <div class="form-grid">
+        <label class="span-2">Product name *<input name="name" value="{{ details.get('product_name', '') or '' }}" required maxlength="200"></label>
+        <label>Brand<input name="brand" value="{{ details.get('brands', '') or '' }}"></label>
+        <label>Category<input name="category" value="{{ details.get('categories', '') or '' }}"></label>
+        <label>Pack size<input name="pack_size" value="{{ details.get('quantity', '') or '' }}"></label>
+        <label>Cost price / unit (CP, ₹)<input name="cost_price" type="number" min="0" step="0.01" value="{{ existing.current_cost_price if existing else 0 }}"></label>
+        <label>Transport / unit (₹)<input name="transport_per_unit" type="number" min="0" step="0.01" value="{{ existing.current_transport if existing else 0 }}"></label>
+        <label>Overhead / unit (₹)<input name="overhead_per_unit" type="number" min="0" step="0.01" value="{{ existing.current_overhead if existing else 0 }}"></label>
+        <label>Selling price / unit (SP, ₹)<input name="selling_price" type="number" min="0" step="0.01" value="{{ existing.selling_price if existing else 0 }}"></label>
+        <label>Reorder level<input name="reorder_level" type="number" min="0" step="1" value="{{ existing.reorder_level if existing else 0 }}"></label>
+        <label class="span-2">Image URL<input name="image_url" type="url" value="{{ details.get('image_url', '') or '' }}" placeholder="https://..."></label>
+        <label class="span-2">Description<textarea name="description" rows="3">{{ details.get('description', '') or '' }}</textarea></label>
+      </div>
+      <p class="help-text">Landed unit cost = CP + transport + overhead. You can edit these current values later from the product page. Supplier purchase invoices keep their own history.</p>
+      <div class="form-actions"><button class="button button-primary" type="submit">Confirm and save product</button></div>
+    </form>
+    {% endif %}
+  {% else %}
+    <div class="empty-state"><strong>Search any product barcode</strong><p>Lookup results are suggestions. Confirm the name and details to save the item in your own catalog.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

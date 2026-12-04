@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Record purchase · NJR General Store{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">PURCHASING</p><h1>Record a supplier invoice</h1><p class="muted">Enter unit amounts in rupees. Transport and overhead apply to each unit.</p></div><a class="button button-quiet" href="{{ url_for('purchases') }}">Back to purchases</a></div>
+{% if not suppliers %}<div class="callout callout-warning"><div><h2>Add a supplier first</h2><p>Every purchase needs a supplier record.</p></div><a class="button button-primary" href="{{ url_for('supplier_new') }}">Add supplier</a></div>
+{% elif not products %}<div class="callout callout-warning"><div><h2>Add a product first</h2><p>Purchases can be recorded after adding items to your catalog.</p></div><a class="button button-primary" href="{{ url_for('product_new') }}">Add product</a></div>
+{% else %}
+<form method="post" class="panel form-panel" id="purchase-form">
+  <div class="form-grid">
+    <label>Supplier *<select name="supplier_id" required><option value="">Choose supplier</option>{% for supplier in suppliers %}<option value="{{ supplier.id }}">{{ supplier.name }}</option>{% endfor %}</select></label>
+    <label>Invoice number *<input name="invoice_number" required maxlength="80"></label>
+    <label>Purchase date *<input type="date" name="purchase_date" value="{{ today }}" required></label>
+    <label class="span-2">Notes<textarea name="notes" rows="2"></textarea></label>
+  </div>
+  <div class="panel-heading item-heading"><div><p class="eyebrow">INVOICE ITEMS</p><h2>Products and unit costs</h2></div><button class="button button-secondary" type="button" id="add-row">Add row</button></div>
+  <div class="table-wrap"><table class="purchase-table"><thead><tr><th>Product</th><th>Qty</th><th>CP ₹</th><th>Transport ₹</th><th>Overhead ₹</th><th>SP ₹</th><th>Margin</th><th></th></tr></thead><tbody id="purchase-rows"></tbody></table></div>
+  <p class="help-text">Landed unit cost = CP + transport + overhead. Margin = (SP − landed cost) ÷ SP.</p>
+  <div class="form-actions"><a class="button button-quiet" href="{{ url_for('purchases') }}">Cancel</a><button class="button button-primary" type="submit">Save purchase and update stock</button></div>
+</form>
+<template id="row-template"><tr>
+  <td><select name="product_id"><option value="">Choose product</option>{% for product in products %}<option value="{{ product.id }}" data-sp="{{ product.selling_price or 0 }}">{{ product.name }}{% if product.barcode %} · {{ product.barcode }}{% endif %}</option>{% endfor %}</select></td>
+  <td><input name="quantity" type="number" min="1" step="1" value="1" required></td>
+  <td><input name="cost_price" type="number" min="0" step="0.01" value="0" required></td>
+  <td><input name="transport_per_unit" type="number" min="0" step="0.01" value="0" required></td>
+  <td><input name="overhead_per_unit" type="number" min="0" step="0.01" value="0" required></td>
+  <td><input name="selling_price" type="number" min="0" step="0.01" value="0" required></td>
+  <td class="margin-cell">—</td><td><button class="icon-button remove-row" type="button" aria-label="Remove row">×</button></td>
+</tr></template>
+<script>
+(() => {
+  const body = document.getElementById("purchase-rows");
+  const template = document.getElementById("row-template");
+  function addRow() {
+    const row = template.content.firstElementChild.cloneNode(true);
+    body.appendChild(row);
+    row.querySelector(".remove-row").addEventListener("click", () => row.remove());
+    row.querySelectorAll("input").forEach(input => input.addEventListener("input", () => updateMargin(row)));
+    row.querySelector('[name="product_id"]').addEventListener("change", event => {
+      const option = event.target.selectedOptions[0];
+      row.querySelector('[name="selling_price"]').value = option.dataset.sp || 0;
+      updateMargin(row);
+    });
+  }
+  function updateMargin(row) {
+    const value = name => Number(row.querySelector(`[name="${name}"]`).value || 0);
+    const sp = value("selling_price");
+    const landed = value("cost_price") + value("transport_per_unit") + value("overhead_per_unit");
+    row.querySelector(".margin-cell").textContent = sp ? `${((sp - landed) / sp * 100).toFixed(1)}%` : "—";
+  }
+  document.getElementById("add-row").addEventListener("click", addRow);
+  addRow();
+})();
+</script>
+{% endif %}
+{% endblock %}

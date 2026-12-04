@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+{% block title %}Create bill · NJR General Store{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">CHECKOUT</p><h1>Create a bill</h1><p class="muted">Selling prices are taken from the product catalog. Saving a bill reduces stock and creates an audit movement.</p></div><a class="button button-quiet" href="{{ url_for('sales') }}">Back to orders</a></div>
+{% if not products or not has_stock %}
+<div class="callout callout-warning"><div><h2>No stock available to bill</h2><p>Add products and record a supplier purchase before billing an order.</p></div><a class="button button-primary" href="{{ url_for('purchases') }}">View purchases</a></div>
+{% else %}
+<form method="post" class="panel form-panel" id="sale-form">
+  <div class="form-grid">
+    <label>Payment type *<select name="payment_type" id="payment-type"><option value="cash">Cash — paid now</option><option value="credit">Customer credit — add to account</option></select></label>
+    <label>Customer <select name="customer_id" id="customer-select"><option value="">Walk-in / no customer</option>{% for customer in customers %}<option value="{{ customer.id }}" {% if customer.id == selected_customer_id %}selected{% endif %}>{{ customer.name }}{% if customer.phone %} · {{ customer.phone }}{% endif %}</option>{% endfor %}</select><small id="customer-help">Optional for cash; required for credit.</small></label>
+  </div>
+  {% if not customers %}<p class="inline-note">No active customers yet. <a class="text-link" href="{{ url_for('customer_new') }}">Add a customer</a> before creating a credit bill.</p>{% endif %}
+  <div class="panel-heading item-heading"><div><p class="eyebrow">ADD ITEMS</p><h2>Search the product catalog</h2></div></div>
+  <div class="checkout-search">
+    <div class="product-search-box"><label for="product-search">Product name, brand, or barcode</label><input id="product-search" type="search" autocomplete="off" placeholder="Type a name or scan/type a barcode"><div id="search-results" class="product-search-results" hidden></div></div>
+    <button class="button button-secondary" id="scan-product" type="button">Scan with camera</button>
+  </div>
+  <p id="search-status" class="small-copy muted" role="status">Search is local and updates as you type. A handheld barcode scanner can type directly in this box.</p>
+  <section id="selected-product" class="selected-product" hidden>
+    <div class="selected-product-info"><strong id="selected-name"></strong><small id="selected-details"></small></div>
+    <label>Quantity to add<input id="add-quantity" type="number" min="1" step="1" value="1"></label>
+    <button class="button button-primary" id="add-product" type="button">Add to bill</button>
+  </section>
+  <div class="panel-heading item-heading"><div><p class="eyebrow">CURRENT BILL</p><h2>Items to bill</h2></div></div>
+  <div class="table-wrap"><table class="purchase-table"><thead><tr><th>Product</th><th>Available</th><th>Qty</th><th>Unit SP</th><th>Line total</th><th></th></tr></thead><tbody id="sale-rows"></tbody><tfoot><tr><th colspan="4">Bill total</th><th id="bill-total">₹0.00</th><th></th></tr></tfoot></table></div>
+  <p id="empty-cart" class="empty-state">Search for a product and add it to this bill.</p>
+  <p class="help-text">Cash bills are marked paid immediately. Credit bills require a customer and remain due until repayments are recorded on the bill.</p>
+  <div class="form-actions"><a class="button button-quiet" href="{{ url_for('sales') }}">Cancel</a><button class="button button-primary" type="submit">Save bill and reduce stock</button></div>
+</form>
+<script>
+(() => {
+  const products = {{ product_search_data|tojson }};
+  const initialBarcode = {{ initial_barcode|tojson }};
+  const scanUrl = {{ url_for("product_scan", return_to="sale_new")|tojson }};
+  const saleForm = document.getElementById("sale-form");
+  const searchInput = document.getElementById("product-search");
+  const results = document.getElementById("search-results");
+  const searchStatus = document.getElementById("search-status");
+  const selectedPanel = document.getElementById("selected-product");
+  const quantityToAdd = document.getElementById("add-quantity");
+  const billTotal = document.getElementById("bill-total");
+  const body = document.getElementById("sale-rows");
+  const customerSelect = document.getElementById("customer-select");
+  const paymentType = document.getElementById("payment-type");
+  const cart = new Map();
+  let selectedProduct = null;
+  let matchingProducts = [];
+  let searchTimer = null;
+  const formatMoney = amount => `₹${amount.toFixed(2)}`;
+
+  function productById(id) {
+    return products.find(product => product.id === Number(id));
+  }
+
+  function hideResults() {
+    results.replaceChildren();
+    results.hidden = true;
+  }
+
+  function selectProduct(product) {
+    if (product.stock < 1) {
+      searchStatus.textContent = `${product.name} is out of stock.`;
+      return;
+    }
+    const availableToAdd = product.stock - (cart.get(product.id) || 0);
+    if (availableToAdd < 1) {
+      searchStatus.textContent = `All available units of ${product.name} are already in the bill.`;
+      return;
+    }
+    if (Number(product.price) <= 0) {
+      searchStatus.textContent = `Set a selling price for ${product.name} before billing.`;
+      return;
+    }
+    selectedProduct = product;
+    document.getElementById("selected-name").textContent = product.name;
+    document.getElementById("selected-details").textContent =
+      `${product.barcode || "No barcode"} · ${product.stock} in stock · ${formatMoney(Number(product.price))} each`;
+    quantityToAdd.value = "1";
+    quantityToAdd.max = availableToAdd;
+    selectedPanel.hidden = false;
+    hideResults();
+    searchStatus.textContent = "Enter the quantity and add this item to the bill.";
+    quantityToAdd.focus();
+    quantityToAdd.select();
+  }
+
+  function renderResults() {
+    const query = searchInput.value.trim().toLocaleLowerCase();
+    hideResults();
+    matchingProducts = [];
+    if (!query) return;
+    matchingProducts = products
+      .filter(product =>
+        product.name.toLocaleLowerCase().includes(query)
+        || product.brand.toLocaleLowerCase().includes(query)
+        || product.barcode.toLocaleLowerCase().includes(query)
+      )
+      .slice(0, 10);
+    results.hidden = false;
+    if (!matchingProducts.length) {
+      const empty = document.createElement("div");
+      empty.className = "product-search-empty";
+      empty.textContent = "No matching product found.";
+      results.appendChild(empty);
+      return;
+    }
+    matchingProducts.forEach(product => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "product-search-result";
+      button.disabled = product.stock < 1 || Number(product.price) <= 0;
+      const details = product.stock < 1
+        ? "Out of stock"
+        : Number(product.price) <= 0
+          ? "Set selling price first"
+          : `${product.stock} in stock · ${formatMoney(Number(product.price))}`;
+      button.textContent = `${product.name} · ${product.barcode || "No barcode"} · ${details}`;
+      button.addEventListener("click", () => selectProduct(product));
+      results.appendChild(button);
+    });
+  }
+
+  function renderCart() {
+    body.replaceChildren();
+    let total = 0;
+    cart.forEach((quantity, id) => {
+      const product = productById(id);
+      if (!product) return;
+      const row = document.createElement("tr");
+      const productCell = document.createElement("td");
+      const hiddenId = document.createElement("input");
+      hiddenId.type = "hidden";
+      hiddenId.name = "product_id";
+      hiddenId.value = product.id;
+      productCell.append(hiddenId, document.createTextNode(product.name));
+
+      const availableCell = document.createElement("td");
+      availableCell.textContent = product.stock;
+      const quantityCell = document.createElement("td");
+      const quantityInput = document.createElement("input");
+      quantityInput.type = "number";
+      quantityInput.name = "quantity";
+      quantityInput.min = "1";
+      quantityInput.max = product.stock;
+      quantityInput.step = "1";
+      quantityInput.value = quantity;
+      quantityInput.required = true;
+      quantityInput.addEventListener("change", () => {
+        const newQuantity = Number(quantityInput.value);
+        if (!Number.isInteger(newQuantity) || newQuantity < 1 || newQuantity > product.stock) {
+          quantityInput.value = cart.get(product.id);
+          searchStatus.textContent = `Quantity for ${product.name} must be between 1 and ${product.stock}.`;
+          return;
+        }
+        cart.set(product.id, newQuantity);
+        renderCart();
+      });
+      quantityCell.appendChild(quantityInput);
+
+      const priceCell = document.createElement("td");
+      priceCell.textContent = formatMoney(Number(product.price));
+      const lineTotal = Number(product.price) * quantity;
+      total += lineTotal;
+      const totalCell = document.createElement("td");
+      totalCell.textContent = formatMoney(lineTotal);
+      const actionCell = document.createElement("td");
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "icon-button";
+      removeButton.setAttribute("aria-label", `Remove ${product.name}`);
+      removeButton.textContent = "×";
+      removeButton.addEventListener("click", () => {
+        cart.delete(product.id);
+        renderCart();
+      });
+      actionCell.appendChild(removeButton);
+      row.append(productCell, availableCell, quantityCell, priceCell, totalCell, actionCell);
+      body.appendChild(row);
+    });
+    billTotal.textContent = formatMoney(total);
+    document.getElementById("empty-cart").hidden = cart.size > 0;
+  }
+
+  function addSelectedProduct() {
+    if (!selectedProduct) return;
+    const quantity = Number(quantityToAdd.value);
+    const alreadyAdded = cart.get(selectedProduct.id) || 0;
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      searchStatus.textContent = "Enter a whole-number quantity of at least one.";
+      quantityToAdd.focus();
+      return;
+    }
+    if (alreadyAdded + quantity > selectedProduct.stock) {
+      searchStatus.textContent = `Only ${selectedProduct.stock - alreadyAdded} more unit(s) of ${selectedProduct.name} are available.`;
+      return;
+    }
+    cart.set(selectedProduct.id, alreadyAdded + quantity);
+    searchStatus.textContent = `Added ${quantity} × ${selectedProduct.name}. Search for the next item.`;
+    selectedProduct = null;
+    selectedPanel.hidden = true;
+    searchInput.value = "";
+    hideResults();
+    renderCart();
+    searchInput.focus();
+  }
+
+  function updateCustomerRequirement() {
+    const credit = paymentType.value === "credit";
+    customerSelect.required = credit;
+    document.getElementById("customer-help").textContent = credit
+      ? "Required: this bill will be added to the customer’s credit account."
+      : "Optional for cash; leave blank for a walk-in customer.";
+  }
+
+  searchInput.addEventListener("input", () => {
+    selectedProduct = null;
+    selectedPanel.hidden = true;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(renderResults, 80);
+  });
+  searchInput.addEventListener("keydown", event => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const query = searchInput.value.trim().toLocaleLowerCase();
+    renderResults();
+    const exactBarcode = products.find(product =>
+      product.barcode && product.barcode.toLocaleLowerCase() === query
+    );
+    const candidate = exactBarcode || (matchingProducts.length === 1 ? matchingProducts[0] : null);
+    if (candidate) selectProduct(candidate);
+    else renderResults();
+  });
+  quantityToAdd.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addSelectedProduct();
+    }
+  });
+  document.getElementById("add-product").addEventListener("click", addSelectedProduct);
+  document.getElementById("scan-product").addEventListener("click", () => {
+    const scannerWindow = window.open(scanUrl, "njr-camera-scanner", "popup,width=850,height=720");
+    if (!scannerWindow) {
+      searchStatus.textContent = "Allow pop-up windows to use the camera scanner. You can also scan/type a barcode in the search box.";
+    }
+  });
+  window.addEventListener("message", event => {
+    if (event.origin !== window.location.origin || !event.data || event.data.type !== "njr-sale-barcode") return;
+    if (typeof event.data.barcode !== "string") return;
+    searchInput.value = event.data.barcode;
+    renderResults();
+    const product = products.find(item => item.barcode === event.data.barcode);
+    if (product) selectProduct(product);
+    else searchStatus.textContent = `Barcode ${event.data.barcode} is not in the active catalog.`;
+  });
+  saleForm.addEventListener("submit", event => {
+    if (cart.size === 0) {
+      event.preventDefault();
+      searchStatus.textContent = "Add at least one product before saving the bill.";
+      searchInput.focus();
+    }
+  });
+  paymentType.addEventListener("change", updateCustomerRequirement);
+  renderCart();
+  updateCustomerRequirement();
+  if (initialBarcode) {
+    searchInput.value = initialBarcode;
+    renderResults();
+    const product = products.find(item => item.barcode === initialBarcode);
+    if (product) selectProduct(product);
+  }
+})();
+</script>
+{% endif %}
+{% endblock %}

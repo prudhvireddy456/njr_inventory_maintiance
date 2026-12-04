@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ sale.bill_number }} · NJR General Store{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">SALES BILL</p><h1>{{ sale.bill_number }}</h1><p class="muted">{{ sale.sale_date.strftime("%d %b %Y") }} · {{ "Cash" if sale.payment_type == "cash" else "Customer credit" }}</p></div><div class="heading-actions"><a class="button button-quiet" href="{{ url_for('sales') }}">Back to orders</a><button class="button button-secondary" type="button" onclick="window.print()">Print bill</button></div></div>
+<section class="stat-grid">
+  <article class="stat-card"><span>Bill total</span><strong>{{ sale.total|money }}</strong></article>
+  <article class="stat-card"><span>Received</span><strong>{{ sale.paid_amount|money }}</strong></article>
+  <article class="stat-card"><span>Balance due</span><strong>{{ sale.balance_due|money }}</strong></article>
+</section>
+<section class="panel">
+  <div class="panel-heading"><div><p class="eyebrow">BILL DETAILS</p><h2>{{ sale.customer_name or "Walk-in customer" }}</h2></div><span class="badge {% if sale.balance_due == 0 %}badge-success{% else %}badge-warning{% endif %}">{{ sale.payment_status }}</span></div>
+  {% if sale.customer %}<p class="muted small-copy">{% if sale.customer.phone %}{{ sale.customer.phone }}{% else %}No phone recorded{% endif %} · <a class="text-link" href="{{ url_for('customer_detail', customer_id=sale.customer.id) }}">View customer credit history</a></p>{% endif %}
+  <div class="table-wrap"><table><thead><tr><th>Product</th><th>Quantity</th><th>Unit price</th><th>Line total</th></tr></thead><tbody>
+  {% for item in sale.items %}<tr><td>{{ item.product_name }}</td><td>{{ item.quantity }}</td><td>{{ item.unit_price|money }}</td><td>{{ item.line_total|money }}</td></tr>{% endfor %}
+  </tbody><tfoot><tr><th colspan="3">Total</th><th>{{ sale.total|money }}</th></tr></tfoot></table></div>
+</section>
+{% if sale.payment_type == "credit" %}
+<section class="panel">
+  <div class="panel-heading"><div><p class="eyebrow">CREDIT ACCOUNT</p><h2>Repayments</h2></div></div>
+  {% if sale.payments %}<div class="table-wrap"><table><thead><tr><th>Date received</th><th>Amount</th><th>Note</th></tr></thead><tbody>{% for payment in sale.payments %}<tr><td>{{ payment.paid_at.strftime("%d %b %Y %H:%M") }}</td><td>{{ payment.amount|money }}</td><td>{{ payment.note or "—" }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted small-copy">No repayments have been recorded for this bill.</p>{% endif %}
+  {% if sale.balance_due > 0 %}<form method="post" action="{{ url_for('sale_payment_add', sale_id=sale.id) }}" class="payment-form">
+    <label>Amount received (₹)<input type="number" name="amount" min="0.01" max="{{ sale.balance_due }}" step="0.01" required></label>
+    <label>Note (optional)<input name="note" maxlength="240" placeholder="e.g. Part payment"></label>
+    <button class="button button-primary" type="submit">Record repayment</button>
+  </form>{% else %}<p class="inline-note">This credit bill is fully paid.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}
